@@ -47,8 +47,71 @@ struct ServerEndpoint: Codable, Identifiable, Hashable {
     var host: String
     var port: Int
     var kind: ServerKind
+    var sshTarget: String?
     var path: String = "/"
     var note: String = ""
+
+    var effectiveSSHTarget: String {
+        let configured = sshTarget?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return configured.isEmpty ? name.trimmingCharacters(in: .whitespacesAndNewlines) : configured
+    }
+}
+
+struct GPUUserUsageSnapshot: Equatable, Identifiable {
+    var username: String
+    var processCount: Int
+    var memoryUsedMB: Int?
+
+    var id: String { username }
+}
+
+struct GPUResourceSnapshot: Equatable, Identifiable {
+    var index: Int
+    var name: String
+    var utilizationPercent: Double?
+    var memoryUsedMB: Int?
+    var memoryTotalMB: Int?
+    var temperatureCelsius: Double?
+    var powerWatts: Double?
+    var users: [GPUUserUsageSnapshot] = []
+
+    var id: Int { index }
+
+    var memoryUsagePercent: Double? {
+        guard let used = memoryUsedMB, let total = memoryTotalMB, total > 0 else { return nil }
+        return Double(used) / Double(total) * 100
+    }
+}
+
+struct ServerResourceMetrics: Equatable {
+    var cpuUsagePercent: Double?
+    var cpuLogicalCores: Int?
+    var memoryUsedBytes: Int64?
+    var memoryTotalBytes: Int64?
+    var diskUsedBytes: Int64?
+    var diskTotalBytes: Int64?
+    var loadAverage: [Double] = []
+    var gpus: [GPUResourceSnapshot] = []
+    var gpuProcessCount: Int?
+    var gpuTool: String?
+
+    var cpuUsedCores: Double? {
+        guard let usage = cpuUsagePercent, let cores = cpuLogicalCores, cores > 0 else { return nil }
+        return usage / 100 * Double(cores)
+    }
+
+    var memoryUsagePercent: Double? {
+        Self.percent(used: memoryUsedBytes, total: memoryTotalBytes)
+    }
+
+    var diskUsagePercent: Double? {
+        Self.percent(used: diskUsedBytes, total: diskTotalBytes)
+    }
+
+    private static func percent(used: Int64?, total: Int64?) -> Double? {
+        guard let used, let total, total > 0 else { return nil }
+        return Double(used) / Double(total) * 100
+    }
 }
 
 struct ServerHealth: Equatable {
@@ -56,6 +119,7 @@ struct ServerHealth: Equatable {
     var latencyMS: Int?
     var checkedAt: Date?
     var detail: String = "等待检测"
+    var metrics: ServerResourceMetrics?
 }
 
 struct RepositoryBookmark: Codable, Identifiable, Hashable {

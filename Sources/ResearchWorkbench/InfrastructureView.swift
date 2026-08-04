@@ -12,7 +12,7 @@ struct InfrastructureView: View {
                 SectionHeader(
                     eyebrow: "Infrastructure",
                     title: "服务器与仓库",
-                    subtitle: "轻量健康检测、本地工作区状态和远端仓库动态。",
+                    subtitle: "SSH 资源监控、本地工作区状态和远端仓库动态。",
                     symbol: "server.rack",
                     trailing: AnyView(HStack {
                         Button("添加服务器", systemImage: "plus") { showingServer = true }
@@ -35,7 +35,7 @@ struct InfrastructureView: View {
             VStack(alignment: .leading, spacing: 12) {
                 CardTitle(title: "计算节点与服务", symbol: "network", trailing: "\(model.data.servers.count)")
                 if model.data.servers.isEmpty {
-                    EmptyState(symbol: "server.rack", title: "还没有服务器", message: "添加 HTTPS、SSH 或 TCP 端点，工作台会定时检查可达性。")
+                    EmptyState(symbol: "server.rack", title: "还没有服务器", message: "添加 HTTPS、SSH 或 TCP 端点；SSH 节点会自动读取 GPU 和系统资源。")
                 } else {
                     ForEach(model.data.servers) { server in
                         serverRow(server)
@@ -48,30 +48,148 @@ struct InfrastructureView: View {
 
     private func serverRow(_ server: ServerEndpoint) -> some View {
         let health = model.serverHealth[server.id] ?? ServerHealth()
-        return HStack(spacing: 12) {
-            StatusDot(state: health.state)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack {
-                    Text(server.name).font(.headline)
-                    MetricPill(text: server.kind.rawValue, color: WorkbenchTheme.cyan)
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 12) {
+                StatusDot(state: health.state)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text(server.name).font(.headline)
+                        MetricPill(text: server.kind.rawValue, color: WorkbenchTheme.cyan)
+                    }
+                    Text("\(server.host):\(server.port)\(server.kind == .http || server.kind == .https ? server.path : "")")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                    if server.kind == .ssh {
+                        Text("SSH · \(server.effectiveSSHTarget)")
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.tertiary)
+                    }
                 }
-                Text("\(server.host):\(server.port)\(server.kind == .http || server.kind == .https ? server.path : "")")
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
+                Spacer()
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text(health.latencyMS.map { "\($0) ms" } ?? "—")
+                        .font(.callout.monospacedDigit().weight(.semibold))
+                    Text(L(health.detail)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Button(role: .destructive) {
+                    model.data.servers.removeAll { $0.id == server.id }
+                    model.serverHealth.removeValue(forKey: server.id)
+                } label: { Image(systemName: "trash") }
+                .buttonStyle(.plain)
+            }
+
+            if let metrics = health.metrics {
+                resourceSummary(metrics)
+                ForEach(metrics.gpus) { gpu in
+                    gpuRow(gpu)
+                }
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func resourceSummary(_ metrics: ServerResourceMetrics) -> some View {
+        HStack(spacing: 7) {
+            if let cpu = metrics.cpuUsagePercent {
+                MetricPill(text: cpuSummary(cpu, metrics: metrics), color: usageColor(cpu))
+            }
+            if let memory = metrics.memoryUsagePercent,
+               let used = metrics.memoryUsedBytes,
+               let total = metrics.memoryTotalBytes {
+                let text = String(
+                    format: L("内存 %.0f%% · %@ / %@"),
+                    memory,
+                    formatBytes(used),
+                    formatBytes(total)
+                )
+                MetricPill(text: text, color: usageColor(memory))
+            }
+            if let disk = metrics.diskUsagePercent,
+               let used = metrics.diskUsedBytes,
+               let total = metrics.diskTotalBytes {
+                let text = String(
+                    format: L("硬盘 %.0f%% · %@ / %@"),
+                    disk,
+                    formatBytes(used),
+                    formatBytes(total)
+                )
+                MetricPill(text: text, color: usageColor(disk))
+            }
+            if let load = metrics.loadAverage.first {
+                MetricPill(text: String(format: "Load %.2f", load), color: WorkbenchTheme.violet)
+            }
+            if let processCount = metrics.gpuProcessCount, processCount > 0 {
+                MetricPill(text: String(format: L("%d 个 GPU 进程"), processCount), color: WorkbenchTheme.blue)
             }
             Spacer()
-            VStack(alignment: .trailing, spacing: 3) {
-                Text(health.latencyMS.map { "\($0) ms" } ?? "—")
-                    .font(.callout.monospacedDigit().weight(.semibold))
-                Text(L(health.detail)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            if let tool = metrics.gpuTool {
+                Text(tool).font(.caption2.monospaced()).foregroundStyle(.tertiary)
             }
-            Button(role: .destructive) {
-                model.data.servers.removeAll { $0.id == server.id }
-                model.serverHealth.removeValue(forKey: server.id)
-            } label: { Image(systemName: "trash") }
-            .buttonStyle(.plain)
         }
-        .padding(.vertical, 4)
+    }
+
+    private func gpuRow(_ gpu: GPUResourceSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                Image(systemName: "memorychip")
+                    .foregroundStyle(WorkbenchTheme.green)
+                Text("GPU \(gpu.index)").font(.caption.weight(.bold)).monospacedDigit()
+                Text(gpu.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Spacer()
+                if let utilization = gpu.utilizationPercent {
+                    MetricPill(text: String(format: "%@ %.0f%%", L("占用"), utilization), color: usageColor(utilization))
+                }
+                if let used = gpu.memoryUsedMB, let total = gpu.memoryTotalMB {
+                    let memory = String(format: "%@ %.1f / %.1f GB", L("显存"), Double(used) / 1024, Double(total) / 1024)
+                    MetricPill(text: memory, color: usageColor(gpu.memoryUsagePercent ?? 0))
+                }
+                if let temperature = gpu.temperatureCelsius {
+                    MetricPill(text: String(format: "%.0f℃", temperature), color: temperature >= 80 ? WorkbenchTheme.red : WorkbenchTheme.amber)
+                }
+                if let power = gpu.powerWatts {
+                    MetricPill(text: String(format: "%.0f W", power), color: WorkbenchTheme.cyan)
+                }
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text(L("使用者"))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(gpu.users.isEmpty ? L("无活动 GPU 进程") : gpu.users.map(userSummary).joined(separator: "  ·  "))
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(gpu.users.isEmpty ? .tertiary : .secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, 22)
+        }
+        .padding(.leading, 20)
+    }
+
+    private func userSummary(_ user: GPUUserUsageSnapshot) -> String {
+        let processText = String(format: L("%d 个进程"), user.processCount)
+        guard let memory = user.memoryUsedMB else { return "\(user.username) · \(processText)" }
+        return "\(user.username) · \(processText) · \(formatGPUMemory(memory))"
+    }
+
+    private func cpuSummary(_ usage: Double, metrics: ServerResourceMetrics) -> String {
+        guard let usedCores = metrics.cpuUsedCores, let totalCores = metrics.cpuLogicalCores else {
+            return String(format: "CPU %.0f%%", usage)
+        }
+        return String(format: L("CPU %.0f%% · %.1f / %d 核"), usage, usedCores, totalCores)
+    }
+
+    private func formatGPUMemory(_ megabytes: Int) -> String {
+        String(format: "%.1f GB", Double(megabytes) / 1024)
+    }
+
+    private func formatBytes(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .binary)
+    }
+
+    private func usageColor(_ percent: Double) -> Color {
+        if percent >= 90 { return WorkbenchTheme.red }
+        if percent >= 75 { return WorkbenchTheme.amber }
+        return WorkbenchTheme.green
     }
 
     private var repositorySection: some View {
@@ -130,6 +248,7 @@ private struct AddServerSheet: View {
     @State private var host = ""
     @State private var port = 22
     @State private var kind: ServerKind = .ssh
+    @State private var sshTarget = ""
     @State private var path = "/"
     @State private var note = ""
 
@@ -141,6 +260,12 @@ private struct AddServerSheet: View {
                 Picker("类型", selection: $kind) { ForEach(ServerKind.allCases) { Text($0.rawValue).tag($0) } }
                 TextField("主机名 / IP", text: $host)
                 TextField("端口", value: $port, format: .number)
+                if kind == .ssh {
+                    TextField("SSH 目标（别名或 user@host）", text: $sshTarget)
+                    Text(L("留空时使用服务器名称；推荐填写 ~/.ssh/config 中的 Host 别名。"))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
                 if kind == .http || kind == .https { TextField("健康检查路径", text: $path) }
                 TextField("备注", text: $note)
             }
@@ -148,7 +273,16 @@ private struct AddServerSheet: View {
                 Spacer()
                 Button("取消") { dismiss() }
                 Button("添加") {
-                    model.data.servers.append(ServerEndpoint(name: name, host: host, port: port, kind: kind, path: path, note: note))
+                    let target = sshTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+                    model.data.servers.append(ServerEndpoint(
+                        name: name,
+                        host: host,
+                        port: port,
+                        kind: kind,
+                        sshTarget: target.isEmpty ? nil : target,
+                        path: path,
+                        note: note
+                    ))
                     dismiss()
                     Task { await model.refreshInfrastructure() }
                 }
