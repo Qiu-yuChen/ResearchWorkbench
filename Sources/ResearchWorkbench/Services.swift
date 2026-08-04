@@ -437,15 +437,15 @@ enum ServerMonitor {
                 return ServerHealth(state: .offline, latencyMS: latency, checkedAt: Date(), detail: "连接超时或被拒绝")
             }
 
+            let connectionLatency = elapsedMilliseconds(since: started)
             let collection = await SSHMetricsCollector.collect(endpoint)
-            let latency = elapsedMilliseconds(since: started)
             if let metrics = collection.metrics {
                 let summary = metrics.gpus.isEmpty
                     ? L("系统指标已更新 · 未检测到 NVIDIA GPU")
                     : String(format: L("系统指标已更新 · %d 块 GPU"), metrics.gpus.count)
                 return ServerHealth(
-                    state: latency > 1_500 ? .degraded : .online,
-                    latencyMS: latency,
+                    state: .online,
+                    latencyMS: connectionLatency,
                     checkedAt: Date(),
                     detail: summary,
                     metrics: metrics
@@ -453,7 +453,7 @@ enum ServerMonitor {
             }
             return ServerHealth(
                 state: .degraded,
-                latencyMS: latency,
+                latencyMS: connectionLatency,
                 checkedAt: Date(),
                 detail: String(format: L("SSH 可达，指标采集失败：%@"), collection.error ?? L("未知错误"))
             )

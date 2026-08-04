@@ -78,6 +78,7 @@ KAI_CPU|5.0
 
         let endpoint = ServerEndpoint(name: target, host: host, port: 22, kind: .ssh, sshTarget: target)
         let health = await ServerMonitor.check(endpoint)
+        XCTAssertEqual(health.state, .online)
         let metrics = try XCTUnwrap(health.metrics, health.detail)
         XCTAssertNotNil(metrics.cpuUsagePercent)
         XCTAssertNotNil(metrics.cpuLogicalCores)
