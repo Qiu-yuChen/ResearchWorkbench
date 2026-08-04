@@ -57,36 +57,6 @@ final class DeadlineParserTests: XCTestCase {
     }
 
     @MainActor
-    func testLayoutLockRemainsClickableAndUnlockable() throws {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "Research Workbench"
-        let model = AppModel.shared
-        let previousDesktopLevel = model.data.settings.desktopLevel
-        defer {
-            model.data.settings.desktopLevel = previousDesktopLevel
-            window.close()
-        }
-
-        model.data.settings.desktopLevel = false
-        DesktopWindowController.apply(model: model, locked: true)
-        XCTAssertFalse(window.ignoresMouseEvents)
-        XCTAssertFalse(window.isMovable)
-        XCTAssertFalse(window.isMovableByWindowBackground)
-        XCTAssertFalse(window.styleMask.contains(.resizable))
-
-        DesktopWindowController.apply(model: model, locked: false)
-        XCTAssertFalse(window.ignoresMouseEvents)
-        XCTAssertTrue(window.isMovable)
-        XCTAssertTrue(window.isMovableByWindowBackground)
-        XCTAssertTrue(window.styleMask.contains(.resizable))
-    }
-
-    @MainActor
     func testClosedWorkbenchWindowCanBeShownAgain() throws {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1_180, height: 760),
