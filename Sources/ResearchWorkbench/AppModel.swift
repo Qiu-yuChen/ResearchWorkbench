@@ -31,8 +31,13 @@ final class AppModel: ObservableObject {
         persistenceURL = base.appendingPathComponent("workbench.json")
 
         if let raw = try? Data(contentsOf: persistenceURL),
-           let decoded = try? JSONDecoder.workbench.decode(WorkbenchData.self, from: raw) {
+           var decoded = try? JSONDecoder.workbench.decode(WorkbenchData.self, from: raw) {
+            let didMigrate = Self.migrateLegacyGenericDefaults(in: &decoded)
             data = decoded
+            if didMigrate,
+               let encoded = try? JSONEncoder.workbench.encode(decoded) {
+                try? encoded.write(to: persistenceURL, options: .atomic)
+            }
         } else {
             let english = AppLanguage.systemDefault == .english
             data = WorkbenchData(
@@ -54,6 +59,43 @@ final class AppModel: ObservableObject {
             )
         }
         startRefreshTimer()
+    }
+
+    /// Earlier generic builds shipped one branded onboarding project. Migrate
+    /// only that exact starter card so genuine user-created lab projects remain
+    /// untouched.
+    @discardableResult
+    static func migrateLegacyGenericDefaults(in data: inout WorkbenchData) -> Bool {
+        let legacyTitles: Set<String> = [
+            "kai lab 科研工作台",
+            "kai lab research workbench",
+            "kai lab workbench"
+        ]
+        let starterTasks: Set<Set<String>> = [
+            ["配置第一台服务器", "添加论文仓库", "连接 Outlook 论文邮件"],
+            ["Configure the first server", "Add a paper repository", "Connect Outlook paper email"]
+        ]
+        var didMigrate = false
+
+        for index in data.projects.indices {
+            let project = data.projects[index]
+            let normalizedTitle = project.title
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            let looksLikeStarterProject = project.stage == .active
+                && abs(project.progress - 0.15) < 0.000_1
+                && project.repositoryURL.isEmpty
+                && project.members.isEmpty
+                && starterTasks.contains(Set(project.tasks.map(\.title)))
+
+            guard legacyTitles.contains(normalizedTitle), looksLikeStarterProject else { continue }
+            data.projects[index].title = "Research Workbench"
+            data.projects[index].summary = data.settings.language == .english
+                ? "Start in Settings by naming your team and connecting servers, repositories, Outlook, and Calendar."
+                : "从设置开始配置团队名称、服务器、仓库、Outlook 与研究日程。"
+            didMigrate = true
+        }
+        return didMigrate
     }
 
     func startRefreshTimer() {

@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="${0:A:h}"
 APP_NAME="Research Workbench"
 APP_DIR="$SCRIPT_DIR/dist/$APP_NAME.app"
-ZIP_PATH="$SCRIPT_DIR/dist/ResearchWorkbench-v0.2.2-arm64.zip"
+ZIP_PATH="$SCRIPT_DIR/dist/ResearchWorkbench-v0.2.3-arm64.zip"
 CONTENTS="$APP_DIR/Contents"
 
 cd "$SCRIPT_DIR"

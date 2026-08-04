@@ -4,6 +4,32 @@ import XCTest
 @testable import ResearchWorkbench
 
 final class DeadlineParserTests: XCTestCase {
+    @MainActor
+    func testMigratesOnlyLegacyBrandedStarterProject() throws {
+        var data = WorkbenchData(
+            projects: [
+                ResearchProject(
+                    title: "KAI Lab 科研工作台",
+                    summary: "从设置开始配置服务器、仓库、Outlook 与研究日程。",
+                    stage: .active,
+                    progress: 0.15,
+                    tasks: [
+                        ResearchTask(title: "配置第一台服务器", priority: .high),
+                        ResearchTask(title: "添加论文仓库", priority: .medium),
+                        ResearchTask(title: "连接 Outlook 论文邮件", priority: .medium)
+                    ]
+                ),
+                ResearchProject(title: "KAI Lab 科研工作台", stage: .active, progress: 0.6)
+            ]
+        )
+
+        XCTAssertTrue(AppModel.migrateLegacyGenericDefaults(in: &data))
+        XCTAssertEqual(data.projects[0].title, "Research Workbench")
+        XCTAssertEqual(data.projects[0].summary, "从设置开始配置团队名称、服务器、仓库、Outlook 与研究日程。")
+        XCTAssertEqual(data.projects[1].title, "KAI Lab 科研工作台")
+        XCTAssertFalse(AppModel.migrateLegacyGenericDefaults(in: &data))
+    }
+
     func testParsesFlattenedCCFYAML() throws {
         let yaml = """
         - title: TESTCONF
