@@ -22,6 +22,7 @@ final class DeadlineParserTests: XCTestCase {
                 ResearchProject(title: "KAI Lab 科研工作台", stage: .active, progress: 0.6)
             ]
         )
+        data.settings.language = .simplifiedChinese
 
         XCTAssertTrue(AppModel.migrateLegacyGenericDefaults(in: &data))
         XCTAssertEqual(data.projects[0].title, "Research Workbench")
