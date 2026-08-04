@@ -1,0 +1,4 @@
+"CFBundleDisplayName" = "科研工作台";
+"NSMicrophoneUsageDescription" = "用于录制组会并在本机进行语音转写。";
+"NSSpeechRecognitionUsageDescription" = "用于把组会录音转换成可搜索的会议纪要。";
+"NSCalendarsFullAccessUsageDescription" = "用于显示科研日程并写入会议和投稿截止日期。";

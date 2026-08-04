@@ -1,0 +1,10 @@
+.DS_Store
+.build/
+dist/
+Assets/AppIcon.iconset/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+work/
+*.log
+*.swp

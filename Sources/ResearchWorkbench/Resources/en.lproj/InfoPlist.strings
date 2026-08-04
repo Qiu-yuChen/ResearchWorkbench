@@ -1,0 +1,4 @@
+"CFBundleDisplayName" = "Research Workbench";
+"NSMicrophoneUsageDescription" = "Record research meetings and transcribe them locally.";
+"NSSpeechRecognitionUsageDescription" = "Turn meeting audio into searchable notes.";
+"NSCalendarsFullAccessUsageDescription" = "Show research events and add meetings or submission deadlines.";
