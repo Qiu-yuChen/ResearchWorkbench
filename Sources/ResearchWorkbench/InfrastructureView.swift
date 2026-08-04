@@ -91,13 +91,29 @@ struct InfrastructureView: View {
     private func resourceSummary(_ metrics: ServerResourceMetrics) -> some View {
         HStack(spacing: 7) {
             if let cpu = metrics.cpuUsagePercent {
-                MetricPill(text: String(format: "CPU %.0f%%", cpu), color: usageColor(cpu))
+                MetricPill(text: cpuSummary(cpu, metrics: metrics), color: usageColor(cpu))
             }
-            if let memory = metrics.memoryUsagePercent {
-                MetricPill(text: String(format: "%@ %.0f%%", L("内存"), memory), color: usageColor(memory))
+            if let memory = metrics.memoryUsagePercent,
+               let used = metrics.memoryUsedBytes,
+               let total = metrics.memoryTotalBytes {
+                let text = String(
+                    format: L("内存 %.0f%% · %@ / %@"),
+                    memory,
+                    formatBytes(used),
+                    formatBytes(total)
+                )
+                MetricPill(text: text, color: usageColor(memory))
             }
-            if let disk = metrics.diskUsagePercent {
-                MetricPill(text: String(format: "%@ %.0f%%", L("硬盘"), disk), color: usageColor(disk))
+            if let disk = metrics.diskUsagePercent,
+               let used = metrics.diskUsedBytes,
+               let total = metrics.diskTotalBytes {
+                let text = String(
+                    format: L("硬盘 %.0f%% · %@ / %@"),
+                    disk,
+                    formatBytes(used),
+                    formatBytes(total)
+                )
+                MetricPill(text: text, color: usageColor(disk))
             }
             if let load = metrics.loadAverage.first {
                 MetricPill(text: String(format: "Load %.2f", load), color: WorkbenchTheme.violet)
@@ -113,27 +129,61 @@ struct InfrastructureView: View {
     }
 
     private func gpuRow(_ gpu: GPUResourceSnapshot) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "memorychip")
-                .foregroundStyle(WorkbenchTheme.green)
-            Text("GPU \(gpu.index)").font(.caption.weight(.bold)).monospacedDigit()
-            Text(gpu.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            Spacer()
-            if let utilization = gpu.utilizationPercent {
-                MetricPill(text: String(format: "%@ %.0f%%", L("占用"), utilization), color: usageColor(utilization))
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                Image(systemName: "memorychip")
+                    .foregroundStyle(WorkbenchTheme.green)
+                Text("GPU \(gpu.index)").font(.caption.weight(.bold)).monospacedDigit()
+                Text(gpu.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Spacer()
+                if let utilization = gpu.utilizationPercent {
+                    MetricPill(text: String(format: "%@ %.0f%%", L("占用"), utilization), color: usageColor(utilization))
+                }
+                if let used = gpu.memoryUsedMB, let total = gpu.memoryTotalMB {
+                    let memory = String(format: "%@ %.1f / %.1f GB", L("显存"), Double(used) / 1024, Double(total) / 1024)
+                    MetricPill(text: memory, color: usageColor(gpu.memoryUsagePercent ?? 0))
+                }
+                if let temperature = gpu.temperatureCelsius {
+                    MetricPill(text: String(format: "%.0f℃", temperature), color: temperature >= 80 ? WorkbenchTheme.red : WorkbenchTheme.amber)
+                }
+                if let power = gpu.powerWatts {
+                    MetricPill(text: String(format: "%.0f W", power), color: WorkbenchTheme.cyan)
+                }
             }
-            if let used = gpu.memoryUsedMB, let total = gpu.memoryTotalMB {
-                let memory = String(format: "%@ %.1f / %.1f GB", L("显存"), Double(used) / 1024, Double(total) / 1024)
-                MetricPill(text: memory, color: usageColor(gpu.memoryUsagePercent ?? 0))
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text(L("使用者"))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(gpu.users.isEmpty ? L("无活动 GPU 进程") : gpu.users.map(userSummary).joined(separator: "  ·  "))
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(gpu.users.isEmpty ? .tertiary : .secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            if let temperature = gpu.temperatureCelsius {
-                MetricPill(text: String(format: "%.0f℃", temperature), color: temperature >= 80 ? WorkbenchTheme.red : WorkbenchTheme.amber)
-            }
-            if let power = gpu.powerWatts {
-                MetricPill(text: String(format: "%.0f W", power), color: WorkbenchTheme.cyan)
-            }
+            .padding(.leading, 22)
         }
         .padding(.leading, 20)
+    }
+
+    private func userSummary(_ user: GPUUserUsageSnapshot) -> String {
+        let processText = String(format: L("%d 个进程"), user.processCount)
+        guard let memory = user.memoryUsedMB else { return "\(user.username) · \(processText)" }
+        return "\(user.username) · \(processText) · \(formatGPUMemory(memory))"
+    }
+
+    private func cpuSummary(_ usage: Double, metrics: ServerResourceMetrics) -> String {
+        guard let usedCores = metrics.cpuUsedCores, let totalCores = metrics.cpuLogicalCores else {
+            return String(format: "CPU %.0f%%", usage)
+        }
+        return String(format: L("CPU %.0f%% · %.1f / %d 核"), usage, usedCores, totalCores)
+    }
+
+    private func formatGPUMemory(_ megabytes: Int) -> String {
+        String(format: "%.1f GB", Double(megabytes) / 1024)
+    }
+
+    private func formatBytes(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .binary)
     }
 
     private func usageColor(_ percent: Double) -> Color {

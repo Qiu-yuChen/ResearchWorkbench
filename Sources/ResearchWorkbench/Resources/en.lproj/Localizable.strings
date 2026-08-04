@@ -81,6 +81,12 @@
 "系统指标已更新 · %d 块 GPU" = "System metrics updated · %d GPUs";
 "SSH 可达，指标采集失败：%@" = "SSH reachable, metrics collection failed: %@";
 "未知错误" = "Unknown error";
+"CPU %.0f%% · %.1f / %d 核" = "CPU %.0f%% · %.1f / %d cores";
+"内存 %.0f%% · %@ / %@" = "Memory %.0f%% · %@ / %@";
+"硬盘 %.0f%% · %@ / %@" = "Disk %.0f%% · %@ / %@";
+"使用者" = "Users";
+"无活动 GPU 进程" = "No active GPU processes";
+"%d 个进程" = "%d processes";
 
 "从选题、实验、写作到投稿，把进度和责任人留在一个视图。" = "Track ownership and progress from idea and experiments through writing and submission.";
 "新建项目" = "New Project";

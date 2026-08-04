@@ -12,7 +12,7 @@ Research Workbench brings infrastructure health, repositories, paper discovery, 
 
 - Transparent desktop mode: pin the window beside desktop icons while regular windows remain above it.
 - One-step desktop mode: the top button pins the workspace and locks movement and resizing. Click the app icon in the Dock to return to editing.
-- Infrastructure: HTTP, HTTPS, SSH, and TCP health checks; SSH nodes also report GPU, CPU, memory, load, and root-disk usage.
+- Infrastructure: HTTP, HTTPS, SSH, and TCP health checks; SSH nodes also report GPU users, utilization, VRAM, CPU cores, memory, load, and root-disk usage with percentages and absolute capacity.
 - Git activity: local branch, working-tree changes, ahead/behind counts, recent commit, public GitHub status, and Workflow shortcuts.
 - Secure vault: passwords and API keys live in macOS Keychain, never in the JSON workspace file.
 - Paper inbox: Microsoft OAuth device-code flow, local Outlook email filtering, DOI/arXiv extraction, and Zotero export.
@@ -71,7 +71,7 @@ Create a Zotero API key with item-write permission. Enter the Zotero User ID and
 
 ### SSH resource monitoring
 
-Use key-based SSH and add the host to `~/.ssh/config`, then enter that `Host` alias as the SSH target in Workbench. Monitoring is non-interactive and never stores a server password. The remote host must already be present in `known_hosts`; connect once in Terminal if needed. Linux CPU, memory, load, and root-disk metrics use `/proc` and `df`. NVIDIA GPU metrics use `nvidia-smi`, with `gpustat --json` used when available to supplement process counts.
+Use key-based SSH and add the host to `~/.ssh/config`, then enter that `Host` alias as the SSH target in Workbench. Monitoring is non-interactive and never stores a server password. The remote host must already be present in `known_hosts`; connect once in Terminal if needed. Linux CPU, memory, load, and root-disk metrics use `/proc` and `df`. NVIDIA GPU metrics use `nvidia-smi`, with `gpustat --json` used when available to identify active users and aggregate their process and VRAM usage.
 
 ## Local Data and Privacy
 
@@ -106,7 +106,7 @@ Research Workbench 是一款面向研究生、导师和科研团队的透明 mac
 
 - 透明桌面固定模式；普通窗口会覆盖工作台。
 - 一步式桌面固定：顶部按钮会同时将工作台固定到桌面层，并锁定窗口移动和缩放；点击 Dock 中的应用图标即可返回编辑。
-- HTTP/HTTPS/SSH/TCP 服务器状态监控；SSH 节点还会显示 GPU、CPU、内存、负载和根分区占用。
+- HTTP/HTTPS/SSH/TCP 服务器状态监控；SSH 节点还会显示 GPU 使用者、GPU/CPU 占用、核心数、内存、负载和根分区的百分比及绝对容量。
 - 本地 Git 分支、未提交修改、ahead/behind、最近提交和公开 GitHub 状态。
 - macOS Keychain 密码与 API Key 存储。
 - Outlook 设备码登录、论文邮件筛选、DOI/arXiv 提取及 Zotero 推送。

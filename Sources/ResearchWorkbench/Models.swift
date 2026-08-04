@@ -57,6 +57,14 @@ struct ServerEndpoint: Codable, Identifiable, Hashable {
     }
 }
 
+struct GPUUserUsageSnapshot: Equatable, Identifiable {
+    var username: String
+    var processCount: Int
+    var memoryUsedMB: Int?
+
+    var id: String { username }
+}
+
 struct GPUResourceSnapshot: Equatable, Identifiable {
     var index: Int
     var name: String
@@ -65,6 +73,7 @@ struct GPUResourceSnapshot: Equatable, Identifiable {
     var memoryTotalMB: Int?
     var temperatureCelsius: Double?
     var powerWatts: Double?
+    var users: [GPUUserUsageSnapshot] = []
 
     var id: Int { index }
 
@@ -76,6 +85,7 @@ struct GPUResourceSnapshot: Equatable, Identifiable {
 
 struct ServerResourceMetrics: Equatable {
     var cpuUsagePercent: Double?
+    var cpuLogicalCores: Int?
     var memoryUsedBytes: Int64?
     var memoryTotalBytes: Int64?
     var diskUsedBytes: Int64?
@@ -84,6 +94,11 @@ struct ServerResourceMetrics: Equatable {
     var gpus: [GPUResourceSnapshot] = []
     var gpuProcessCount: Int?
     var gpuTool: String?
+
+    var cpuUsedCores: Double? {
+        guard let usage = cpuUsagePercent, let cores = cpuLogicalCores, cores > 0 else { return nil }
+        return usage / 100 * Double(cores)
+    }
 
     var memoryUsagePercent: Double? {
         Self.percent(used: memoryUsedBytes, total: memoryTotalBytes)

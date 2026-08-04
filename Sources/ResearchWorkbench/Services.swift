@@ -95,6 +95,7 @@ enum ServerMetricsParser {
             switch marker {
             case "KAI_CPU" where fields.count >= 2:
                 metrics.cpuUsagePercent = Double(fields[1])
+                if fields.count >= 3 { metrics.cpuLogicalCores = Int(fields[2]) }
                 foundMetric = true
             case "KAI_MEMORY" where fields.count >= 3:
                 metrics.memoryUsedBytes = Int64(fields[1])
@@ -112,6 +113,14 @@ enum ServerMetricsParser {
                     metrics.gpus.append(gpu)
                     foundMetric = true
                 }
+            case "KAI_GPU_USER" where fields.count >= 4:
+                addGPUUser(
+                    gpuIndex: Int(fields[1]),
+                    username: fields[2],
+                    memoryUsedMB: integer(fields[3]),
+                    to: &metrics
+                )
+                foundMetric = true
             case "KAI_GPU_PROCESSES" where fields.count >= 2:
                 metrics.gpuProcessCount = Int(fields[1])
                 foundMetric = true
@@ -127,6 +136,10 @@ enum ServerMetricsParser {
 
         guard foundMetric else { return nil }
         metrics.gpus.sort { $0.index < $1.index }
+        let reportedProcesses = metrics.gpus.reduce(0) { count, gpu in
+            count + gpu.users.reduce(0) { $0 + $1.processCount }
+        }
+        if reportedProcesses > 0 { metrics.gpuProcessCount = reportedProcesses }
         if !metrics.gpus.isEmpty, metrics.gpuTool == nil { metrics.gpuTool = "nvidia-smi" }
         return metrics
     }
@@ -152,18 +165,16 @@ enum ServerMetricsParser {
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let gpuObjects = root["gpus"] as? [[String: Any]] else { return false }
 
+        let statGPUs = gpuObjects.compactMap(gpuSnapshot)
         if metrics.gpus.isEmpty {
-            metrics.gpus = gpuObjects.compactMap { gpu in
-                guard let index = intValue(gpu["index"]) else { return nil }
-                return GPUResourceSnapshot(
-                    index: index,
-                    name: gpu["name"] as? String ?? "GPU \(index)",
-                    utilizationPercent: doubleValue(gpu["utilization.gpu"]),
-                    memoryUsedMB: intValue(gpu["memory.used"]),
-                    memoryTotalMB: intValue(gpu["memory.total"]),
-                    temperatureCelsius: doubleValue(gpu["temperature.gpu"]),
-                    powerWatts: doubleValue(gpu["power.draw"])
-                )
+            metrics.gpus = statGPUs
+        } else {
+            for statGPU in statGPUs {
+                guard let index = metrics.gpus.firstIndex(where: { $0.index == statGPU.index }) else {
+                    metrics.gpus.append(statGPU)
+                    continue
+                }
+                metrics.gpus[index].users = statGPU.users
             }
         }
 
@@ -172,6 +183,73 @@ enum ServerMetricsParser {
         }
         metrics.gpuTool = "gpustat + nvidia-smi"
         return true
+    }
+
+    private static func gpuSnapshot(_ gpu: [String: Any]) -> GPUResourceSnapshot? {
+        guard let index = intValue(gpu["index"]) else { return nil }
+        return GPUResourceSnapshot(
+            index: index,
+            name: gpu["name"] as? String ?? "GPU \(index)",
+            utilizationPercent: doubleValue(gpu["utilization.gpu"]),
+            memoryUsedMB: intValue(gpu["memory.used"]),
+            memoryTotalMB: intValue(gpu["memory.total"]),
+            temperatureCelsius: doubleValue(gpu["temperature.gpu"]),
+            powerWatts: doubleValue(gpu["power.draw"]),
+            users: userSnapshots(gpu["processes"] as? [[String: Any]] ?? [])
+        )
+    }
+
+    private static func userSnapshots(_ processes: [[String: Any]]) -> [GPUUserUsageSnapshot] {
+        var totals: [String: (count: Int, memory: Int, hasMemory: Bool)] = [:]
+        for process in processes {
+            let username = (process["username"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = username.flatMap { $0.isEmpty ? nil : $0 } ?? "unknown"
+            var total = totals[key] ?? (count: 0, memory: 0, hasMemory: false)
+            total.count += 1
+            if let memory = intValue(process["gpu_memory_usage"]) {
+                total.memory += memory
+                total.hasMemory = true
+            }
+            totals[key] = total
+        }
+        return totals.map { username, total in
+            GPUUserUsageSnapshot(
+                username: username,
+                processCount: total.count,
+                memoryUsedMB: total.hasMemory ? total.memory : nil
+            )
+        }
+        .sorted {
+            if ($0.memoryUsedMB ?? 0) != ($1.memoryUsedMB ?? 0) {
+                return ($0.memoryUsedMB ?? 0) > ($1.memoryUsedMB ?? 0)
+            }
+            return $0.username.localizedCaseInsensitiveCompare($1.username) == .orderedAscending
+        }
+    }
+
+    private static func addGPUUser(
+        gpuIndex: Int?,
+        username: String,
+        memoryUsedMB: Int?,
+        to metrics: inout ServerResourceMetrics
+    ) {
+        guard let gpuIndex,
+              let index = metrics.gpus.firstIndex(where: { $0.index == gpuIndex }) else { return }
+        let normalized = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = normalized.isEmpty ? "unknown" : normalized
+        if let userIndex = metrics.gpus[index].users.firstIndex(where: { $0.username == key }) {
+            metrics.gpus[index].users[userIndex].processCount += 1
+            if let memoryUsedMB {
+                metrics.gpus[index].users[userIndex].memoryUsedMB =
+                    (metrics.gpus[index].users[userIndex].memoryUsedMB ?? 0) + memoryUsedMB
+            }
+        } else {
+            metrics.gpus[index].users.append(GPUUserUsageSnapshot(
+                username: key,
+                processCount: 1,
+                memoryUsedMB: memoryUsedMB
+            ))
+        }
     }
 
     private static func number(_ value: String) -> Double? {
@@ -215,7 +293,16 @@ if command -v nvidia-smi >/dev/null 2>&1; then
   nvidia-smi --query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw --format=csv,noheader,nounits 2>/dev/null | while IFS= read -r gpu_line; do
     printf 'KAI_GPU|%s\n' "$gpu_line"
   done
-  nvidia-smi --query-compute-apps=pid --format=csv,noheader,nounits 2>/dev/null | awk 'NF { count++ } END { printf "KAI_GPU_PROCESSES|%d\n", count + 0 }'
+  nvidia-smi --query-compute-apps=gpu_uuid,pid,used_memory --format=csv,noheader,nounits 2>/dev/null | while IFS=',' read -r gpu_uuid gpu_pid gpu_memory; do
+    gpu_uuid=$(printf '%s' "$gpu_uuid" | awk '{$1=$1; print}')
+    gpu_pid=$(printf '%s' "$gpu_pid" | awk '{$1=$1; print}')
+    gpu_memory=$(printf '%s' "$gpu_memory" | awk '{$1=$1; print}')
+    gpu_index=$(nvidia-smi --query-gpu=index,uuid --format=csv,noheader,nounits 2>/dev/null | awk -F',' -v target="$gpu_uuid" '{ uuid=$2; gsub(/^ +| +$/, "", uuid); if (uuid==target) { index=$1; gsub(/^ +| +$/, "", index); print index; exit } }')
+    gpu_user=$(ps -o user= -p "$gpu_pid" 2>/dev/null | awk 'NR==1 { print $1 }')
+    if [ -n "$gpu_index" ] && [ -n "$gpu_user" ]; then
+      printf 'KAI_GPU_USER|%s|%s|%s\n' "$gpu_index" "$gpu_user" "$gpu_memory"
+    fi
+  done
   if command -v gpustat >/dev/null 2>&1; then
     gpu_stat=$(gpustat --json 2>/dev/null | tr '\n' ' ' | head -c 60000)
     if [ -n "$gpu_stat" ]; then
@@ -229,6 +316,7 @@ fi
 cpu_first=$(awk '/^cpu / { idle=$5+$6; total=0; for (i=2; i<=9; i++) total+=$i; printf "%.0f %.0f", idle, total; exit }' /proc/stat 2>/dev/null)
 sleep 0.2
 cpu_second=$(awk '/^cpu / { idle=$5+$6; total=0; for (i=2; i<=9; i++) total+=$i; printf "%.0f %.0f", idle, total; exit }' /proc/stat 2>/dev/null)
+cpu_cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null)
 if [ -n "$cpu_first" ] && [ -n "$cpu_second" ]; then
   set -- $cpu_first
   idle_first=$1
@@ -236,7 +324,7 @@ if [ -n "$cpu_first" ] && [ -n "$cpu_second" ]; then
   set -- $cpu_second
   idle_second=$1
   total_second=$2
-  awk -v i1="$idle_first" -v t1="$total_first" -v i2="$idle_second" -v t2="$total_second" 'BEGIN { delta=t2-t1; if (delta>0) printf "KAI_CPU|%.1f\n", 100*(delta-(i2-i1))/delta }'
+  awk -v i1="$idle_first" -v t1="$total_first" -v i2="$idle_second" -v t2="$total_second" -v cores="$cpu_cores" 'BEGIN { delta=t2-t1; if (delta>0) printf "KAI_CPU|%.1f|%s\n", 100*(delta-(i2-i1))/delta, cores }'
 fi
 
 awk '/MemTotal:/ { total=$2*1024 } /MemAvailable:/ { available=$2*1024 } END { if (total>0) printf "KAI_MEMORY|%.0f|%.0f\n", total-available, total }' /proc/meminfo 2>/dev/null
